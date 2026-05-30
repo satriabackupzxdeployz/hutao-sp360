@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hu Tao — 3D Viewer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700;900&family=Crimson+Pro:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --crimson: #8B1A1A;
+      --deep-crimson: #5C0A0A;
+      --gold: #C9993A;
+      --pale-gold: #E8C96A;
+      --ash: #F2EDE4;
+      --charcoal: #1A1210;
+      --ghost: rgba(242, 237, 228, 0.06);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      background: var(--charcoal);
+      color: var(--ash);
+      font-family: 'Crimson Pro', serif;
+    }
+
+    /* ── Animated Background ── */
+    .bg {
+      position: fixed; inset: 0; z-index: 0;
+      background: radial-gradient(ellipse 80% 80% at 50% 120%, #3D0A0A 0%, #1A1210 55%, #0D0B0B 100%);
+      overflow: hidden;
+    }
+    .bg::before {
+      content: '';
+      position: absolute; inset: 0;
+      background-image:
+        radial-gradient(circle at 20% 30%, rgba(139,26,26,0.15) 0%, transparent 40%),
+        radial-gradient(circle at 80% 70%, rgba(201,153,58,0.08) 0%, transparent 35%);
+      animation: ambientPulse 8s ease-in-out infinite alternate;
+    }
+    .bg::after {
+      content: '';
+      position: absolute; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23C9993A' fill-opacity='0.03'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+      opacity: 0.5;
+    }
+    @keyframes ambientPulse {
+      from { opacity: 0.7; }
+      to { opacity: 1; }
+    }
+
+    /* ── Floating embers ── */
+    .embers { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+    .ember {
+      position: absolute;
+      border-radius: 50%;
+      animation: floatUp linear infinite;
+    }
+    @keyframes floatUp {
+      0%   { transform: translateY(0) translateX(0) scale(1); opacity: 0; }
+      10%  { opacity: 1; }
+      90%  { opacity: 0.6; }
+      100% { transform: translateY(-100vh) translateX(var(--drift)) scale(0.2); opacity: 0; }
+    }
+
+    /* ── Canvas ── */
+    #canvas-container {
+      position: fixed; inset: 0; z-index: 2;
+      cursor: grab;
+    }
+    #canvas-container:active { cursor: grabbing; }
+    #three-canvas { display: block; width: 100%; height: 100%; }
+
+    /* ── UI Overlay ── */
+    .ui {
+      position: fixed; inset: 0; z-index: 10;
+      pointer-events: none;
+      display: flex; flex-direction: column;
+    }
+
+    /* ── Top title bar ── */
+    .top-bar {
+      padding: 2.5rem 3rem 0;
+      display: flex; align-items: flex-start; justify-content: space-between;
+    }
+    .title-block { }
+    .title-eyebrow {
+      font-family: 'Cinzel Decorative', cursive;
+      font-size: 0.6rem;
+      letter-spacing: 0.35em;
+      color: var(--gold);
+      text-transform: uppercase;
+      opacity: 0.85;
+      margin-bottom: 0.4rem;
+    }
+    .title-main {
+      font-family: 'Cinzel Decorative', cursive;
+      font-size: clamp(1.8rem, 3.5vw, 3.2rem);
+      font-weight: 900;
+      color: var(--ash);
+      letter-spacing: 0.04em;
+      line-height: 1;
+      text-shadow: 0 0 40px rgba(139,26,26,0.8), 0 2px 6px rgba(0,0,0,0.8);
+    }
+    .title-sub {
+      font-size: 0.9rem;
+      color: var(--gold);
+      font-style: italic;
+      opacity: 0.75;
+      margin-top: 0.3rem;
+      font-weight: 300;
+    }
+
+    .element-badge {
+      display: flex; align-items: center; gap: 0.5rem;
+      background: rgba(139,26,26,0.25);
+      border: 1px solid rgba(201,153,58,0.3);
+      border-radius: 2rem;
+      padding: 0.4rem 1rem;
+      backdrop-filter: blur(8px);
+    }
+    .element-icon { font-size: 1.3rem; }
+    .element-label {
+      font-family: 'Cinzel Decorative', cursive;
+      font-size: 0.55rem;
+      letter-spacing: 0.2em;
+      color: var(--pale-gold);
+    }
+
+    /* ── Bottom controls ── */
+    .bottom-bar {
+      margin-top: auto;
+      padding: 0 3rem 2.5rem;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+    .stats { }
+    .stat-item {
+      display: flex; align-items: baseline; gap: 0.5rem;
+      margin-bottom: 0.4rem;
+    }
+    .stat-label {
+      font-size: 0.65rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--gold);
+      opacity: 0.7;
+      width: 4.5rem;
+    }
+    .stat-val {
+      font-family: 'Cinzel Decorative', cursive;
+      font-size: 0.75rem;
+      color: var(--ash);
+      opacity: 0.9;
+    }
+
+    .controls-hint {
+      text-align: right;
+    }
+    .hint-row {
+      display: flex; align-items: center; justify-content: flex-end;
+      gap: 0.5rem; margin-bottom: 0.35rem;
+    }
+    .hint-key {
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--ghost);
+      border: 1px solid rgba(201,153,58,0.25);
+      border-radius: 4px;
+      padding: 0.15rem 0.5rem;
+      font-size: 0.65rem;
+      font-family: 'Cinzel Decorative', cursive;
+      color: var(--gold);
+      letter-spacing: 0.05em;
+    }
+    .hint-desc {
+      font-size: 0.65rem;
+      color: var(--ash);
+      opacity: 0.45;
+      letter-spacing: 0.1em;
+    }
+
+    /* ── Side decoration ── */
+    .side-deco {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 10;
+      pointer-events: none;
+    }
+    .side-deco.left { left: 1.5rem; }
+    .side-deco.right { right: 1.5rem; }
+    .deco-line {
+      width: 1px;
+      background: linear-gradient(to bottom, transparent, rgba(201,153,58,0.4), transparent);
+      margin: 0 auto;
+    }
+    .side-deco.left .deco-line { height: 40vh; }
+    .side-deco.right .deco-line { height: 40vh; }
+    .deco-dot {
+      width: 5px; height: 5px;
+      background: var(--gold);
+      border-radius: 50%;
+      margin: 0.4rem auto;
+      opacity: 0.5;
+    }
+
+    /* ── Ornamental frame corners ── */
+    .corner {
+      position: fixed; z-index: 10; pointer-events: none;
+      width: 60px; height: 60px;
+    }
+    .corner svg { width: 100%; height: 100%; }
+    .corner.tl { top: 1.5rem; left: 1.5rem; }
+    .corner.tr { top: 1.5rem; right: 1.5rem; transform: scaleX(-1); }
+    .corner.bl { bottom: 1.5rem; left: 1.5rem; transform: scaleY(-1); }
+    .corner.br { bottom: 1.5rem; right: 1.5rem; transform: scale(-1); }
+
+    /* ── Loading screen ── */
+    #loading {
+      position: fixed; inset: 0; z-index: 100;
+      background: var(--charcoal);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      transition: opacity 0.8s ease, visibility 0.8s ease;
+    }
+    #loading.hidden { opacity: 0; visibility: hidden; }
+    .loading-icon {
+      font-size: 3rem;
+      margin-bottom: 1.5rem;
+      animation: spin 2s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-title {
+      font-family: 'Cinzel Decorative', cursive;
+      font-size: 1.2rem;
+      color: var(--gold);
+      letter-spacing: 0.3em;
+      margin-bottom: 0.5rem;
+    }
+    .loading-sub {
+      font-size: 0.8rem;
+      color: var(--ash);
+      opacity: 0.4;
+      letter-spacing: 0.2em;
+    }
+    .loading-bar-wrap {
+      margin-top: 2rem;
+      width: 200px;
+      height: 2px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 1px;
+      overflow: hidden;
+    }
+    .loading-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--crimson), var(--gold));
+      transition: width 0.3s ease;
+    }
+
+    /* ── Auto-rotate toggle ── */
+    .rotate-btn {
+      position: fixed;
+      right: 3rem; top: 50%;
+      transform: translateY(-50%);
+      z-index: 10;
+      pointer-events: all;
+      background: var(--ghost);
+      border: 1px solid rgba(201,153,58,0.3);
+      border-radius: 50%;
+      width: 42px; height: 42px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem;
+      backdrop-filter: blur(8px);
+      transition: all 0.2s;
+      color: var(--gold);
+    }
+    .rotate-btn:hover { background: rgba(139,26,26,0.4); border-color: var(--gold); }
+    .rotate-btn.active { background: rgba(139,26,26,0.5); }
+  </style>
+</head>
+<body>
+
+<!-- Loading screen -->
+<div id="loading">
+  <div class="loading-icon">🔥</div>
+  <div class="loading-title">HU TAO</div>
+  <div class="loading-sub">Summoning from Wangsheng Parlor...</div>
+  <div class="loading-bar-wrap">
+    <div class="loading-bar" id="load-bar"></div>
+  </div>
+</div>
+
+<!-- Background -->
+<div class="bg"></div>
+<div class="embers" id="embers"></div>
+
+<!-- Corner ornaments -->
+<div class="corner tl">
+  <svg viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M2 58 L2 2 L58 2" stroke="rgba(201,153,58,0.4)" stroke-width="1.5"/>
+    <path d="M2 30 L15 30" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <path d="M30 2 L30 15" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <circle cx="2" cy="2" r="3" fill="rgba(201,153,58,0.5)"/>
+  </svg>
+</div>
+<div class="corner tr">
+  <svg viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M2 58 L2 2 L58 2" stroke="rgba(201,153,58,0.4)" stroke-width="1.5"/>
+    <path d="M2 30 L15 30" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <path d="M30 2 L30 15" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <circle cx="2" cy="2" r="3" fill="rgba(201,153,58,0.5)"/>
+  </svg>
+</div>
+<div class="corner bl">
+  <svg viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M2 58 L2 2 L58 2" stroke="rgba(201,153,58,0.4)" stroke-width="1.5"/>
+    <path d="M2 30 L15 30" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <path d="M30 2 L30 15" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <circle cx="2" cy="2" r="3" fill="rgba(201,153,58,0.5)"/>
+  </svg>
+</div>
+<div class="corner br">
+  <svg viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M2 58 L2 2 L58 2" stroke="rgba(201,153,58,0.4)" stroke-width="1.5"/>
+    <path d="M2 30 L15 30" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <path d="M30 2 L30 15" stroke="rgba(201,153,58,0.3)" stroke-width="1"/>
+    <circle cx="2" cy="2" r="3" fill="rgba(201,153,58,0.5)"/>
+  </svg>
+</div>
+
+<!-- Side decorations -->
+<div class="side-deco left">
+  <div class="deco-line" style="height:30vh"></div>
+  <div class="deco-dot"></div>
+  <div class="deco-line" style="height:30vh"></div>
+</div>
+<div class="side-deco right">
+  <div class="deco-line" style="height:30vh"></div>
+  <div class="deco-dot"></div>
+  <div class="deco-line" style="height:30vh"></div>
+</div>
+
+<!-- Three.js canvas -->
+<div id="canvas-container">
+  <canvas id="three-canvas"></canvas>
+</div>
+
+<!-- Auto-rotate button -->
+<button class="rotate-btn active" id="rotate-btn" title="Toggle Auto-Rotate">⟳</button>
+
+<!-- UI overlay -->
+<div class="ui">
+  <div class="top-bar">
+    <div class="title-block">
+      <div class="title-eyebrow">Genshin Impact · Playable Character</div>
+      <div class="title-main">胡桃</div>
+      <div class="title-sub">Director of the Wangsheng Funeral Parlor</div>
+    </div>
+    <div class="element-badge">
+      <span class="element-icon">🔥</span>
+      <span class="element-label">Pyro · Polearm</span>
+    </div>
+  </div>
+
+  <div class="bottom-bar">
+    <div class="stats">
+      <div class="stat-item">
+        <span class="stat-label">Vision</span>
+        <span class="stat-val">Pyro</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Weapon</span>
+        <span class="stat-val">Polearm</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Region</span>
+        <span class="stat-val">Liyue</span>
+      </div>
+    </div>
+
+    <div class="controls-hint">
+      <div class="hint-row">
+        <span class="hint-key">Drag</span>
+        <span class="hint-desc">Rotate</span>
+      </div>
+      <div class="hint-row">
+        <span class="hint-key">Scroll</span>
+        <span class="hint-desc">Zoom</span>
+      </div>
+      <div class="hint-row">
+        <span class="hint-key">Right Drag</span>
+        <span class="hint-desc">Pan</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ── Embers ──
+const emberContainer = document.getElementById('embers');
+for (let i = 0; i < 25; i++) {
+  const e = document.createElement('div');
+  e.className = 'ember';
+  const size = Math.random() * 4 + 1;
+  const hue = Math.random() > 0.5 ? '#C9993A' : '#8B1A1A';
+  e.style.cssText = `
+    width:${size}px; height:${size}px;
+    background:${hue};
+    left:${Math.random()*100}%;
+    bottom:${Math.random()*20}%;
+    --drift:${(Math.random()-0.5)*80}px;
+    animation-duration:${Math.random()*8+5}s;
+    animation-delay:${Math.random()*8}s;
+    filter:blur(${size*0.3}px);
+    box-shadow:0 0 ${size*2}px ${hue};
+  `;
+  emberContainer.appendChild(e);
+}
+
+// ── Three.js setup ──
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 1000);
+camera.position.set(0, 1.4, 3.5);
+
+// Orbit controls
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 0.5;
+controls.maxDistance = 8;
+controls.target.set(0, 0.9, 0);
+controls.autoRotate = true;
+controls.autoRotateSpeed = 1.2;
+controls.update();
+
+// ── Auto-rotate toggle ──
+const rotateBtn = document.getElementById('rotate-btn');
+rotateBtn.addEventListener('click', () => {
+  controls.autoRotate = !controls.autoRotate;
+  rotateBtn.classList.toggle('active', controls.autoRotate);
+});
+
+// ── Lighting ──
+// Warm key light (pyro themed)
+const keyLight = new THREE.DirectionalLight(0xFFD4A0, 2.2);
+keyLight.position.set(2, 4, 3);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+scene.add(keyLight);
+
+// Cool fill light
+const fillLight = new THREE.DirectionalLight(0xB0D4FF, 0.5);
+fillLight.position.set(-3, 2, -1);
+scene.add(fillLight);
+
+// Red rim light
+const rimLight = new THREE.DirectionalLight(0xFF3300, 0.6);
+rimLight.position.set(0, 1, -4);
+scene.add(rimLight);
+
+// Ambient
+const ambientLight = new THREE.AmbientLight(0x3D2020, 1.2);
+scene.add(ambientLight);
+
+// ── Ground glow ──
+const glowGeo = new THREE.CircleGeometry(1.2, 64);
+const glowMat = new THREE.MeshBasicMaterial({
+  color: 0x8B1A1A,
+  transparent: true,
+  opacity: 0.25,
+  side: THREE.DoubleSide
+});
+const glow = new THREE.Mesh(glowGeo, glowMat);
+glow.rotation.x = -Math.PI / 2;
+glow.position.y = -0.01;
+scene.add(glow);
+
+// ── Load GLB ──
+const loader = new GLTFLoader();
+const loadBar = document.getElementById('load-bar');
+const loading = document.getElementById('loading');
+let model = null;
+
+loader.load(
+  './hutao.glb',
+  (gltf) => {
+    model = gltf.scene;
+
+    // Center and scale
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const scale = 2.0 / maxDim;
+    model.scale.setScalar(scale);
+
+    model.position.sub(center.multiplyScalar(scale));
+    model.position.y += size.y * scale * 0.1;
+
+    // Enable shadows on all meshes
+    model.traverse((node) => {
+      if (node.isMesh) {
+        node.castShadow = true;
+        node.receiveShadow = true;
+        if (node.material) {
+          node.material.side = THREE.DoubleSide;
+        }
+      }
+    });
+
+    scene.add(model);
+
+    // Fade out loading screen
+    loadBar.style.width = '100%';
+    setTimeout(() => loading.classList.add('hidden'), 600);
+  },
+  (xhr) => {
+    const pct = Math.round(xhr.loaded / xhr.total * 100);
+    loadBar.style.width = pct + '%';
+  },
+  (err) => {
+    console.error('GLB load error:', err);
+    document.querySelector('.loading-sub').textContent = 'Error loading model. Check console.';
+  }
+);
+
+// ── Resize ──
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ── Glow pulse ──
+let t = 0;
+function animateGlow() {
+  t += 0.02;
+  glow.material.opacity = 0.15 + Math.sin(t) * 0.1;
+  keyLight.intensity = 2.2 + Math.sin(t * 0.7) * 0.3;
+}
+
+// ── Render loop ──
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  animateGlow();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
